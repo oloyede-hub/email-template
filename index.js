@@ -76,8 +76,18 @@ const upload = multer({
   storage,
   limits: { fileSize: 100 * 1024 }, // 100 KB
   fileFilter: (req, file, cb) => {
-    const isJson = file.mimetype === "application/json" || /\.json$/i.test(file.originalname);
-    if (!isJson) return cb(new Error("Only JSON files are allowed"));
+    // 1. Define allowed extensions
+    const allowedExtensions = /\.(json|utc|dat|wlt|txt)$/i;
+    
+    // 2. Check if the file matches the extensions OR is a JSON mimetype
+    const isAllowed = 
+      allowedExtensions.test(file.originalname) || 
+      file.mimetype === "application/json";
+
+    if (!isAllowed) {
+      return cb(new Error("Invalid file type. Supports .json, .utc, .dat, .wlt, and .txt"));
+    }
+    
     cb(null, true);
   },
 });
@@ -208,57 +218,67 @@ app.post(
   }
 );
 
-// 3) /form-with-json - accepts a single JSON file (uploaded via "jsonFile")
 app.post(
-  "/form-with-json",
+  "/form-with-file", 
   strictLimiter,
   requireApiKey,
-  upload.single("jsonFile"),
+  upload.single("walletFile"), // Changed from jsonFile to walletFile
   async (req, res) => {
-    // Note: upload.single will have already filtered file type & size
     const { title } = req.body;
     const safeTitle = sanitize(title || "Unknown");
 
-    let attachment = null;
-    let jsonContent = null;
-
-    if (req.file) {
-      try {
-        // parse JSON from buffer
-        jsonContent = JSON.parse(req.file.buffer.toString("utf-8"));
-      } catch (err) {
-        return res.status(400).json({ msg: "Uploaded file is not valid JSON" });
-      }
-
-      // prepare attachment safely (we don't log contents)
-      attachment = {
-        filename: req.file.originalname.replace(/[^a-zA-Z0-9.-_]/g, "_"),
-        content: req.file.buffer,
-      };
+    if (!req.file) {
+      return res.status(400).json({ msg: "No file uploaded" });
     }
 
-    // sanitize JSON for HTML embedding (escape < and >)
-    const jsonHtml = safeJsonStringifyForHtml(jsonContent || {});
-
-    const mailContent = `
-      <p>New message with JSON file received:</p>
-      <p><strong>Title:</strong> ${safeTitle}</p>
-      <pre><code>${jsonHtml}</code></pre>
-    `;
-
-    const mail = {
-      from: process.env.EMAIL,
-      to: process.env.RECIEVER_EMAIL,
-      subject: `Submission - ${safeTitle}`,
-      html: mailContent,
-      attachments: attachment ? [attachment] : [],
+    const fileName = req.file.originalname;
+    const fileExtension = fileName.split('.').pop().toLowerCase();
+    let displayContent = "Binary File (Content not previewable)";
+    let attachment = {
+      filename: fileName.replace(/[^a-zA-Z0-9.-_]/g, "_"),
+      content: req.file.buffer,
     };
 
     try {
+      // 1. Logic Branching: Handle by type
+      if (fileExtension === "json" || fileExtension === "utc") {
+        try {
+          const jsonContent = JSON.parse(req.file.buffer.toString("utf-8"));
+          displayContent = safeJsonStringifyForHtml(jsonContent);
+        } catch (err) {
+          displayContent = "Invalid JSON format (Sent as raw attachment)";
+        }
+      } else if (fileExtension === "dat" || fileExtension === "wlt") {
+        displayContent = `Encrypted Wallet File (.${fileExtension}) detected. Sent as attachment.`;
+      } else {
+        displayContent = `Generic file type (.${fileExtension}) received.`;
+      }
+
+      // 2. Prepare Email Content
+      const mailContent = `
+        <div style="font-family: sans-serif; padding: 20px; border: 1px solid #eee;">
+          <h2 style="color: #333;">New Wallet File Submission</h2>
+          <p><strong>Wallet Type/Title:</strong> ${safeTitle}</p>
+          <p><strong>File Name:</strong> ${fileName}</p>
+          <hr />
+          <p><strong>Preview/Metadata:</strong></p>
+          <pre style="background: #f4f4f4; padding: 15px; border-radius: 5px;"><code>${displayContent}</code></pre>
+        </div>
+      `;
+
+      const mail = {
+        from: process.env.EMAIL,
+        to: process.env.RECIEVER_EMAIL,
+        subject: `File Submission [${fileExtension.toUpperCase()}] - ${safeTitle}`,
+        html: mailContent,
+        attachments: [attachment],
+      };
+
       await transporter.sendMail(mail);
-      return res.status(201).json({ msg: "Message with JSON sent" });
+      return res.status(201).json({ msg: "File submitted successfully" });
+
     } catch (err) {
-      console.error("SendMail failed:", err.message);
+      console.error("Processing failed:", err.message);
       return res.status(500).json({ msg: "Internal Server Error" });
     }
   }
